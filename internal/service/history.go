@@ -15,15 +15,7 @@ type HistoryPage struct {
 
 // ListResolutionsPage returns paginated history plus the total matching count.
 func (s *Service) ListResolutionsPage(ctx context.Context, opts ListResolutionsInput) (*HistoryPage, error) {
-	pageCtx := ctx
-	var cancel context.CancelFunc
-	if opts.Page > 1 {
-		pageCtx, cancel = context.WithCancel(ctx)
-	}
-	items, err := s.ListResolutions(pageCtx, opts)
-	if cancel != nil {
-		cancel()
-	}
+	items, err := s.ListResolutions(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -31,7 +23,7 @@ func (s *Service) ListResolutionsPage(ctx context.Context, opts ListResolutionsI
 	if page < 1 {
 		page = 1
 	}
-	total, err := s.store.CountResolutions(pageCtx, opts.Status, opts.Package)
+	total, err := s.store.CountResolutions(ctx, opts.Status, opts.Package)
 	if err != nil {
 		return nil, err
 	}

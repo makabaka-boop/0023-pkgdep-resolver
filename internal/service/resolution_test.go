@@ -79,6 +79,30 @@ func TestSummary(t *testing.T) {
 	}
 }
 
+func TestListResolutionsPageSecondPageReturnsTotal(t *testing.T) {
+	s := newTestService(t)
+	seedApp(t, s)
+	ctx := context.Background()
+
+	if _, _, _, err := s.CreateResolution(ctx, []Requirement{{Name: "app", Constraint: "^1.0.0"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	page, err := s.ListResolutionsPage(ctx, ListResolutionsInput{Page: 2})
+	if err != nil {
+		t.Fatalf("list second page: %v", err)
+	}
+	if len(page.Items) != 0 {
+		t.Fatalf("expected empty second page, got %d resolutions", len(page.Items))
+	}
+	if page.Total != 1 {
+		t.Fatalf("expected total=1, got %d", page.Total)
+	}
+	if page.Page != 2 {
+		t.Fatalf("expected page=2, got %d", page.Page)
+	}
+}
+
 func TestOptionalDepResolution(t *testing.T) {
 	s := newTestService(t)
 	ctx := context.Background()
