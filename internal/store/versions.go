@@ -9,8 +9,12 @@ import (
 	"github.com/example/pkgdep/internal/model"
 )
 
-// CreateVersion inserts a version and its change log atomically.
-func (s *Store) CreateVersion(ctx context.Context, pkgID int64, version string, _ []model.DependencyEdge) (*model.PackageVersion, error) {
+// CreateVersion inserts a version together with its dependency edges and the
+// associated change logs atomically in a single transaction. Persisting the
+// version and its declared dependencies together guarantees that, once the
+// caller observes success, the published version and its full dependency set
+// (target package, constraint and optional flag) are durably readable.
+func (s *Store) CreateVersion(ctx context.Context, pkgID int64, version string, deps []model.DependencyEdge) (*model.PackageVersion, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -26,6 +30,20 @@ func (s *Store) CreateVersion(ctx context.Context, pkgID int64, version string, 
 		`INSERT INTO change_logs(entity_type, entity_id, action, detail, created_at) VALUES(?,?,?,?,?)`,
 		"package_version", vid, "create", version, now()); err != nil {
 		return nil, err
+	}
+	for _, d := range deps {
+		eres, err := tx.ExecContext(ctx,
+			`INSERT INTO dependency_edges(from_version_id, to_package_id, "constraint", optional, created_at) VALUES(?,?,?,?,?)`,
+			vid, d.ToPackageID, d.Constraint, d.Optional, now())
+		if err != nil {
+			return nil, err
+		}
+		eid, _ := eres.LastInsertId()
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO change_logs(entity_type, entity_id, action, detail, created_at) VALUES(?,?,?,?,?)`,
+			"dependency_edge", eid, "create", d.Constraint, now()); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err

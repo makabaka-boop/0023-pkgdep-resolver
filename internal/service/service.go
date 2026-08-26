@@ -86,18 +86,17 @@ func (s *Service) CreateVersion(ctx context.Context, name, version string, deps 
 			Optional:    d.Optional,
 		})
 	}
-	pv, err := s.store.CreateVersion(ctx, pkg.ID, version, nil)
+	// Persist the version and its dependency edges in a single transaction so
+	// that a successful publish (201) guarantees the version and its full
+	// dependency set (target package, constraint and optional flag) are
+	// durably readable. Edges cannot be persisted after the request returns,
+	// because the request context is cancelled once the response is written.
+	pv, err := s.store.CreateVersion(ctx, pkg.ID, version, edges)
 	if err != nil {
 		if store.IsUniqueViolation(err) {
 			return nil, errcode.New(errcode.Conflict, "version already exists: "+name+"@"+version)
 		}
 		return nil, err
-	}
-	if len(edges) > 0 {
-		go func() {
-			<-ctx.Done()
-			_ = s.store.CreateDependencyEdges(ctx, pv.ID, edges)
-		}()
 	}
 	return pv, nil
 }
