@@ -1,0 +1,31 @@
+# 忽略本机构建产物与依赖缓存，避免污染镜像
+vendor/
+node_modules/
+
+# 编译产物
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+pkgdep
+/pkgdep
+/bin/
+/dist/
+
+# 运行时数据
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# 评测交付产物，无需打入镜像
+benzhi.Dockerfile
+build_benzhi_docker.sh
+BENZHI_README.md
+
+# 其它
+.git/
+.gitignore
+.DS_Store
