@@ -2,8 +2,11 @@ package store
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 )
 
 func newTestStore(t *testing.T) *Store {
@@ -143,5 +146,82 @@ func TestTransactionRollback(t *testing.T) {
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM conflict_rules`).Scan(&cnt)
 	if cnt != 0 {
 		t.Fatalf("expected rollback (0 rules), got %d", cnt)
+	}
+}
+
+func TestListPackagesCancellationReleasesBlockedQuery(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	if _, err := s.CreatePackage(ctx, "foo"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Keep the write transaction on the only connection so ListPackages must
+	// wait for that connection until either its context is canceled or the
+	// transaction is released.
+	s.db.SetMaxOpenConns(1)
+	s.db.SetMaxIdleConns(1)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE packages SET updated_at = updated_at WHERE name = ?`, "foo"); err != nil {
+		t.Fatal(err)
+	}
+
+	queryCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	start := make(chan struct{})
+	entered := make(chan struct{})
+	result := make(chan error, 1)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		<-start
+		close(entered)
+		_, err := s.ListPackages(queryCtx, 20, 0)
+		result <- err
+	}()
+
+	waitsBefore := s.db.Stats().WaitCount
+	close(start)
+	<-entered
+	waitDeadline := time.NewTimer(5 * time.Second)
+	waitPoll := time.NewTicker(time.Millisecond)
+	defer waitDeadline.Stop()
+	defer waitPoll.Stop()
+	for s.db.Stats().WaitCount == waitsBefore {
+		select {
+		case <-waitDeadline.C:
+			_ = tx.Rollback()
+			wg.Wait()
+			t.Fatal("ListPackages never blocked waiting for the held database connection")
+		case <-waitPoll.C:
+		}
+	}
+
+	// Cancellation must end the blocked query before the write transaction is
+	// released. Releasing it earlier would hide an orphaned background query.
+	cancel()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			_ = tx.Rollback()
+			wg.Wait()
+			t.Fatalf("ListPackages error = %v, want context.Canceled", err)
+		}
+		wg.Wait()
+	case <-time.After(2 * time.Second):
+		_ = tx.Rollback()
+		select {
+		case lateErr := <-result:
+			wg.Wait()
+			t.Fatalf("ListPackages remained blocked after cancellation until the transaction was released; late error = %v", lateErr)
+		case <-time.After(2 * time.Second):
+			t.Fatal("ListPackages remained blocked even after cleanup released the transaction")
+		}
 	}
 }

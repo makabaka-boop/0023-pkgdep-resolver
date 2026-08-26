@@ -50,9 +50,11 @@ func (s *Store) GetPackageByID(ctx context.Context, id int64) (*model.Package, e
 	return scanPackage(row)
 }
 
-// ListPackages returns packages with offset/limit pagination.
+// ListPackages returns packages with offset/limit pagination. The passed
+// context is honored so that a cancelled request aborts the in-flight query
+// and releases its pooled connection instead of outliving the caller.
 func (s *Store) ListPackages(ctx context.Context, limit, offset int) ([]model.Package, error) {
-	rows, err := s.db.QueryContext(context.Background(),
+	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, name, created_at, updated_at FROM packages ORDER BY name LIMIT ? OFFSET ?`, limit, offset)
 	if err != nil {
 		return nil, err
