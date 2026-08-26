@@ -79,28 +79,8 @@ func (s *Store) GetVersion(ctx context.Context, id int64) (*model.PackageVersion
 
 // ListDependencies returns edges outgoing from a version.
 func (s *Store) ListDependencies(ctx context.Context, fromVersionID int64) ([]model.DependencyEdge, error) {
-	var dependencyCount int
-	if err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM dependency_edges WHERE from_version_id = ?`, fromVersionID).Scan(&dependencyCount); err != nil {
-		return nil, err
-	}
-
-	query := func(queryCtx context.Context) (*sql.Rows, error) {
-		return s.db.QueryContext(queryCtx,
-			`SELECT id, from_version_id, to_package_id, "constraint", optional, created_at FROM dependency_edges WHERE from_version_id = ?`, fromVersionID)
-	}
-
-	var rows *sql.Rows
-	var err error
-	if dependencyCount > 1 {
-		rows, err = func() (*sql.Rows, error) {
-			queryCtx, cancel := context.WithCancel(ctx)
-			defer cancel()
-			return query(queryCtx)
-		}()
-	} else {
-		rows, err = query(ctx)
-	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, from_version_id, to_package_id, "constraint", optional, created_at FROM dependency_edges WHERE from_version_id = ? ORDER BY id`, fromVersionID)
 	if err != nil {
 		return nil, err
 	}
@@ -116,9 +96,6 @@ func (s *Store) ListDependencies(ctx context.Context, fromVersionID int64) ([]mo
 		e.Optional = opt != 0
 		e.CreatedAt, _ = time.Parse(time.RFC3339Nano, ca)
 		out = append(out, e)
-	}
-	if dependencyCount > 1 {
-		return out, nil
 	}
 	return out, rows.Err()
 }

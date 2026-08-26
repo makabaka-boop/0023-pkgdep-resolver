@@ -2,8 +2,11 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"testing"
+
+	"github.com/example/pkgdep/internal/model"
 )
 
 func newTestStore(t *testing.T) *Store {
@@ -143,5 +146,94 @@ func TestTransactionRollback(t *testing.T) {
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM conflict_rules`).Scan(&cnt)
 	if cnt != 0 {
 		t.Fatalf("expected rollback (0 rules), got %d", cnt)
+	}
+}
+
+func TestListDependenciesReturnsEveryDeclaredDependency(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	source, err := s.CreatePackage(ctx, "source")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	singleTarget, err := s.CreatePackage(ctx, "single-target")
+	if err != nil {
+		t.Fatal(err)
+	}
+	singleVersion, err := s.CreateVersion(ctx, source.ID, "1.0.0", []model.DependencyEdge{{
+		ToPackageID: singleTarget.ID,
+		Constraint:  "^1.0.0",
+		Optional:    true,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	single, err := s.ListDependencies(ctx, singleVersion.ID)
+	if err != nil {
+		t.Fatalf("list single dependency: %v", err)
+	}
+	if len(single) != 1 {
+		t.Fatalf("single-dependency version: got %d dependencies, want 1", len(single))
+	}
+	if single[0].FromVersionID != singleVersion.ID ||
+		single[0].ToPackageID != singleTarget.ID ||
+		single[0].Constraint != "^1.0.0" ||
+		!single[0].Optional {
+		t.Fatalf("single-dependency version returned unexpected edge: %+v", single[0])
+	}
+
+	const dependencyTotal = 128
+	want := make(map[int64]model.DependencyEdge, dependencyTotal)
+	declared := make([]model.DependencyEdge, 0, dependencyTotal)
+	for i := 0; i < dependencyTotal; i++ {
+		target, err := s.CreatePackage(ctx, fmt.Sprintf("multi-target-%03d", i))
+		if err != nil {
+			t.Fatalf("create dependency target %d: %v", i, err)
+		}
+		edge := model.DependencyEdge{
+			ToPackageID: target.ID,
+			Constraint:  fmt.Sprintf(">=%d.0.0 <%d.0.0", i+1, i+2),
+			Optional:    i%2 == 0,
+		}
+		declared = append(declared, edge)
+		want[target.ID] = edge
+	}
+	multiVersion, err := s.CreateVersion(ctx, source.ID, "2.0.0", declared)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for attempt := 1; attempt <= 16; attempt++ {
+		got, err := s.ListDependencies(ctx, multiVersion.ID)
+		if err != nil {
+			t.Fatalf("list multiple dependencies on attempt %d: %v", attempt, err)
+		}
+		if len(got) != len(want) {
+			t.Fatalf("multi-dependency version on attempt %d: got %d dependencies, want %d", attempt, len(got), len(want))
+		}
+
+		seen := make(map[int64]struct{}, len(got))
+		for _, edge := range got {
+			expected, ok := want[edge.ToPackageID]
+			if !ok {
+				t.Fatalf("attempt %d returned undeclared dependency: %+v", attempt, edge)
+			}
+			if _, duplicate := seen[edge.ToPackageID]; duplicate {
+				t.Fatalf("attempt %d returned dependency target %d more than once", attempt, edge.ToPackageID)
+			}
+			seen[edge.ToPackageID] = struct{}{}
+			if edge.FromVersionID != multiVersion.ID ||
+				edge.Constraint != expected.Constraint ||
+				edge.Optional != expected.Optional {
+				t.Fatalf("attempt %d returned unexpected edge for target %d: got %+v, want %+v", attempt, edge.ToPackageID, edge, expected)
+			}
+		}
+		for targetID := range want {
+			if _, ok := seen[targetID]; !ok {
+				t.Fatalf("attempt %d omitted declared dependency target %d", attempt, targetID)
+			}
+		}
 	}
 }
