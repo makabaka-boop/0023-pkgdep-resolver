@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 
@@ -77,6 +78,48 @@ func TestSummary(t *testing.T) {
 	if sum.Pool.MaxOpenConns < 1 {
 		t.Fatalf("expected pool max conns > 0, got %+v", sum.Pool)
 	}
+}
+
+func TestListChangeLogsByEntityID(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+	pkg, err := s.CreatePackage(ctx, "audit-target")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertPackageLog := func(t *testing.T, page *ChangeLogPage) {
+		t.Helper()
+		if page.Total != 1 {
+			t.Fatalf("total=%d, want 1", page.Total)
+		}
+		if len(page.Items) != 1 {
+			t.Fatalf("items=%d, want 1", len(page.Items))
+		}
+		item := page.Items[0]
+		if item.EntityType != "package" {
+			t.Fatalf("entity_type=%q, want package", item.EntityType)
+		}
+		if item.EntityID != pkg.ID {
+			t.Fatalf("entity_id=%d, want %d", item.EntityID, pkg.ID)
+		}
+	}
+
+	t.Run("filtered by package id", func(t *testing.T) {
+		page, err := s.ListChangeLogs(ctx, "package", strconv.FormatInt(pkg.ID, 10), 1, 20)
+		if err != nil {
+			t.Fatalf("filtered changelog query returned an error: %v", err)
+		}
+		assertPackageLog(t, page)
+	})
+
+	t.Run("without entity id", func(t *testing.T) {
+		page, err := s.ListChangeLogs(ctx, "package", "", 1, 20)
+		if err != nil {
+			t.Fatalf("ordinary changelog query returned an error: %v", err)
+		}
+		assertPackageLog(t, page)
+	})
 }
 
 func TestOptionalDepResolution(t *testing.T) {

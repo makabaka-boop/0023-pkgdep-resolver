@@ -52,7 +52,11 @@ func (s *Store) ListChangeLogs(ctx context.Context, entityType string, entityID 
 		release()
 		return nil, ctx, context.CancelFunc(func() {}), err
 	}
-	return out, queryCtx, release, nil
+	// Return the original parent context for any follow-up query: releasing
+	// the derived queryCtx (used only for the list query above) cancels the
+	// child, not the parent, so callers can safely issue CountChangeLogs
+	// against ctx after invoking release().
+	return out, ctx, release, nil
 }
 
 // CountChangeLogs returns the number of audit records matching the filter.
