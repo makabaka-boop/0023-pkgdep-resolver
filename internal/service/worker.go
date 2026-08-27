@@ -39,8 +39,13 @@ func (w *Worker) Start() {
 }
 
 // Stop signals the worker to terminate and waits for it to finish.
+// Safe to call concurrently from multiple goroutines: only the first
+// caller signals shutdown, but every caller blocks until the worker loop
+// has actually exited, so repeated concurrent stops all return promptly.
 func (w *Worker) Stop() {
-	w.stopCh <- struct{}{}
+	w.stopOnce.Do(func() {
+		w.stopCh <- struct{}{}
+	})
 	<-w.doneCh
 }
 
