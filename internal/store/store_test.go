@@ -1,7 +1,12 @@
 package store
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 )
@@ -143,5 +148,54 @@ func TestTransactionRollback(t *testing.T) {
 	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM conflict_rules`).Scan(&cnt)
 	if cnt != 0 {
 		t.Fatalf("expected rollback (0 rules), got %d", cnt)
+	}
+}
+
+func TestCanceledCreatePackageRequestLeavesNoPersistentState(t *testing.T) {
+	s := newTestStore(t)
+
+	payload := map[string]string{"name": "canceled-package"}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	createReq := httptest.NewRequest(http.MethodPost, "/api/v1/packages", bytes.NewReader(body))
+	var createInput struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(createReq.Body).Decode(&createInput); err != nil {
+		t.Fatal(err)
+	}
+	canceledCtx, cancel := context.WithCancel(createReq.Context())
+	cancel()
+	createReq = createReq.WithContext(canceledCtx)
+
+	if _, err := s.CreatePackage(createReq.Context(), createInput.Name); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected canceled create request to return context.Canceled, got %v", err)
+	}
+
+	listReq := httptest.NewRequest(http.MethodGet, "/api/v1/packages", nil)
+	packages, err := s.ListPackages(listReq.Context(), 100, 0)
+	if err != nil {
+		t.Fatalf("list packages after canceled create: %v", err)
+	}
+	for _, pkg := range packages {
+		if pkg.Name == createInput.Name {
+			t.Fatalf("canceled create persisted package %q with id %d", pkg.Name, pkg.ID)
+		}
+	}
+
+	var logCount int
+	err = s.db.QueryRowContext(listReq.Context(), `
+		SELECT COUNT(*)
+		FROM change_logs
+		WHERE entity_type = 'package'
+		  AND action = 'create'
+		  AND detail = ?`, createInput.Name).Scan(&logCount)
+	if err != nil {
+		t.Fatalf("query change logs after canceled create: %v", err)
+	}
+	if logCount != 0 {
+		t.Fatalf("canceled create persisted %d create change log(s) for %q", logCount, createInput.Name)
 	}
 }

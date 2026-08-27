@@ -13,20 +13,21 @@ import (
 func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
 // CreatePackage inserts a package and an associated change log atomically.
+// The write is bound to the caller's context so that a canceled request aborts
+// the transaction, leaving no package or audit record behind.
 func (s *Store) CreatePackage(ctx context.Context, name string) (*model.Package, error) {
-	txCtx := context.WithoutCancel(ctx)
-	tx, err := s.db.BeginTx(txCtx, nil)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(txCtx,
+	res, err := tx.ExecContext(ctx,
 		`INSERT INTO packages(name, created_at, updated_at) VALUES(?,?,?)`, name, now(), now())
 	if err != nil {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
-	if _, err := tx.ExecContext(txCtx,
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO change_logs(entity_type, entity_id, action, detail, created_at) VALUES(?,?,?,?,?)`,
 		"package", id, "create", name, now()); err != nil {
 		return nil, err
