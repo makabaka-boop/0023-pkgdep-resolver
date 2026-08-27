@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PkgDep Resolver</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header>
+    <h1>Package Dependency Resolver</h1>
+    <nav>
+      <button data-view="registry" class="active">Package Registry</button>
+      <button data-view="resolve">New Resolution</button>
+      <button data-view="detail">Resolution Detail</button>
+      <button data-view="conflicts">Conflict Rules</button>
+      <button data-view="history">History &amp; Stats</button>
+    </nav>
+  </header>
+  <main>
+    <section id="view-registry" class="view">
+      <h2>Package Registry</h2>
+      <div class="panel">
+        <input id="pkg-name" placeholder="package name (lowercase)" />
+        <button id="btn-create-pkg">Create Package</button>
+      </div>
+      <div class="panel">
+        <select id="version-pkg"></select>
+        <input id="pkg-version" placeholder="version e.g. 1.2.3" />
+        <textarea id="pkg-deps" placeholder='dependencies JSON e.g. [{"to":"bar","constraint":"^1.0.0","optional":false}]'></textarea>
+        <button id="btn-create-version">Add Version</button>
+      </div>
+      <div id="packages-list" class="list"></div>
+    </section>
+
+    <section id="view-resolve" class="view hidden">
+      <h2>New Resolution</h2>
+      <div class="panel">
+        <textarea id="resolve-manifest" placeholder='manifest JSON e.g. {"requirements":[{"name":"app","constraint":"^1.0.0"}]}'></textarea>
+        <button id="btn-resolve">Create Resolution</button>
+      </div>
+      <div id="resolve-result"></div>
+    </section>
+
+    <section id="view-detail" class="view hidden">
+      <h2>Resolution Detail</h2>
+      <div class="panel">
+        <input id="detail-id" placeholder="request id" />
+        <button id="btn-detail">Load</button>
+      </div>
+      <div id="detail-result"></div>
+    </section>
+
+    <section id="view-conflicts" class="view hidden">
+      <h2>Conflict Rules</h2>
+      <div class="panel">
+        <input id="conflict-a" placeholder="package a" />
+        <input id="conflict-b" placeholder="package b" />
+        <input id="conflict-reason" placeholder="reason" />
+        <button id="btn-create-conflict">Add Conflict Rule</button>
+      </div>
+      <div id="conflicts-list" class="list"></div>
+    </section>
+
+    <section id="view-history" class="view hidden">
+      <h2>History &amp; Stats</h2>
+      <div class="panel">
+        <input id="hist-status" placeholder="status filter (resolved/conflicted/failed)" />
+        <input id="hist-package" placeholder="package filter" />
+        <select id="hist-sort">
+          <option value="-id">Newest first</option>
+          <option value="created">Oldest first</option>
+        </select>
+        <button id="btn-load-history">Load History</button>
+      </div>
+      <div id="stats-summary" class="result"></div>
+      <div id="history-list" class="list"></div>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>
