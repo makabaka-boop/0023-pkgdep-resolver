@@ -50,8 +50,7 @@ func (s *Server) listPackages(w http.ResponseWriter, r *http.Request) {
 	if pageSize < 1 {
 		pageSize = 20
 	}
-	_ = q
-	pkgs, err := s.svc.Store().ListPackages(r.Context(), pageSize)
+	pkgs, err := s.svc.Store().ListPackages(r.Context(), pageSize, (page-1)*pageSize)
 	if err != nil {
 		writeError(w, err)
 		return

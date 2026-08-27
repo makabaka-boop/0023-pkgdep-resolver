@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -65,6 +66,72 @@ func TestPackageLifecycle(t *testing.T) {
 	code, _ = do(t, h, http.MethodPost, "/api/v1/packages", `{"name":"Foo"}`)
 	if code != http.StatusBadRequest {
 		t.Fatalf("invalid name code=%d", code)
+	}
+}
+
+func TestListPackagesIdenticalPageOneRequestsAreStable(t *testing.T) {
+	h := newTestServer(t)
+	for _, name := range []string{"delta", "alpha", "charlie", "bravo"} {
+		requestBody, err := json.Marshal(map[string]string{"name": name})
+		if err != nil {
+			t.Fatalf("marshal create request for %q: %v", name, err)
+		}
+		code, body := do(t, h, http.MethodPost, "/api/v1/packages", string(requestBody))
+		if code != http.StatusCreated {
+			t.Fatalf("create %q code=%d body=%v", name, code, body)
+		}
+	}
+
+	type pageResponse struct {
+		Packages []json.RawMessage `json:"packages"`
+		Page     int               `json:"page"`
+		PageSize int               `json:"page_size"`
+	}
+	requestPage := func() (int, pageResponse) {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, "/api/v1/packages?page=1&page_size=2", nil)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		var response pageResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+			t.Fatalf("decode package page response: %v; body=%q", err, w.Body.String())
+		}
+		return w.Code, response
+	}
+
+	firstCode, first := requestPage()
+	secondCode, second := requestPage()
+	if firstCode != http.StatusOK || secondCode != http.StatusOK {
+		t.Fatalf("identical list requests returned codes %d and %d", firstCode, secondCode)
+	}
+	if first.Page != 1 || first.PageSize != 2 || second.Page != 1 || second.PageSize != 2 {
+		t.Fatalf("unexpected pagination metadata: first=%+v second=%+v", first, second)
+	}
+
+	packageNames := func(packages []json.RawMessage) []string {
+		t.Helper()
+		names := make([]string, 0, len(packages))
+		for _, raw := range packages {
+			var item struct {
+				Name string `json:"name"`
+			}
+			if err := json.Unmarshal(raw, &item); err != nil {
+				t.Fatalf("decode listed package: %v; package=%q", err, raw)
+			}
+			names = append(names, item.Name)
+		}
+		return names
+	}
+
+	wantNames := []string{"alpha", "bravo"}
+	if got := packageNames(first.Packages); !reflect.DeepEqual(got, wantNames) {
+		t.Fatalf("first request packages=%v, want page 1 packages=%v", got, wantNames)
+	}
+	if got := packageNames(second.Packages); !reflect.DeepEqual(got, wantNames) {
+		t.Fatalf("second identical request packages=%v, want page 1 packages=%v", got, wantNames)
+	}
+	if !reflect.DeepEqual(first.Packages, second.Packages) {
+		t.Fatalf("identical page 1 requests returned different packages: first=%s second=%s", first.Packages, second.Packages)
 	}
 }
 
